@@ -1,148 +1,172 @@
-const { execFile } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const { createWriteStream } = require("node:fs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { pipeline } = require("node:stream/promises");
 const { Transform } = require("node:stream");
-const { promisify } = require("node:util");
+const { pipeline } = require("node:stream/promises");
+const { setTimeout: delay } = require("node:timers/promises");
 
-const run = promisify(execFile);
 const origin = "https://dohoon819.github.io";
-const release =
-  "https://github.com/DOHOON819/jaemmin-chat/releases/download/model-qwen3-0.6b-v1/";
+const base = "http://127.0.0.1:18477";
 const modelName = "Qwen3-0.6B-Q4_K_M.gguf";
 const modelPath = path.join("/tmp", modelName);
+const release =
+  "https://github.com/DOHOON819/jaemmin-chat/releases/download/model-qwen3-0.6b-v1/";
 const digest =
   "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a";
 const headers = {
   "Access-Control-Allow-Origin": origin,
   "Access-Control-Allow-Methods": "OPTIONS, POST",
   "Access-Control-Allow-Headers": "Content-Type",
-  "Cache-Control": "no-store",
   "Content-Type": "application/json; charset=utf-8",
+  "Access-Control-Max-Age": "3600",
+  "Cache-Control": "no-store",
   Vary: "Origin",
 };
-let loading;
-async function ensureModel() {
-  // Only atomically renamed, hash-verified files ever have this name.
+
+async function weights(signal) {
   if ((await fs.stat(modelPath).catch(() => null))?.size === 396705472) return;
-  if (!loading)
-    loading = download().finally(() => {
-      loading = undefined;
-    });
-  await loading;
-}
-async function download() {
-  const signal = AbortSignal.timeout(28000);
   const res = await fetch(release + modelName, { signal });
-  if (!res.ok) throw new Error("weights-http-" + res.status);
+  if (!res.ok) throw Error("weights");
   const sha = createHash("sha256");
-  const meter = new Transform({
-    transform(chunk, encoding, done) {
-      sha.update(chunk);
-      done(null, chunk);
-    },
-  });
   const part = modelPath + ".part";
   try {
+    const meter = new Transform({
+      transform(chunk, encoding, done) {
+        sha.update(chunk);
+        done(null, chunk);
+      },
+    });
     await pipeline(res.body, meter, createWriteStream(part), { signal });
-    if (sha.digest("hex") !== digest) throw new Error("weights-integrity");
+    if (sha.digest("hex") !== digest) throw Error("integrity");
     await fs.rename(part, modelPath);
   } finally {
     await fs.rm(part, { force: true });
   }
 }
+
+let engine, starting;
+async function start(signal) {
+  await weights(signal);
+  const child = spawn(
+    path.join(__dirname, "llama-server"),
+    [
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "18477",
+      "-m",
+      modelPath,
+      "-c",
+      "3072",
+      "-np",
+      "1",
+      "-t",
+      "1",
+      "-tb",
+      "1",
+      "-b",
+      "128",
+      "--no-warmup",
+      "--no-repack",
+      "--threads-http",
+      "2",
+      "--cache-ram",
+      "0",
+      "--jinja",
+      "--reasoning-budget",
+      "0",
+    ],
+    { stdio: "ignore" },
+  );
+  let stopped = false;
+  child.once("error", () => {
+    stopped = true;
+  });
+  child.once("exit", () => {
+    stopped = true;
+    if (engine === child) engine = undefined;
+  });
+  child.unref();
+  try {
+    while (!stopped && child.exitCode === null && child.signalCode === null) {
+      signal.throwIfAborted();
+      const r = await fetch(base + "/health", { signal }).catch(() => null);
+      if (r) {
+        await r.body?.cancel();
+        if (r.ok) {
+          engine = child;
+          return;
+        }
+      }
+      await delay(100, undefined, { signal });
+    }
+    throw Error("engine-exit");
+  } catch (error) {
+    child.kill("SIGKILL");
+    throw error;
+  }
+}
+async function ensureEngine(signal) {
+  if (
+    engine &&
+    engine.exitCode === null &&
+    !engine.killed &&
+    !engine.signalCode
+  )
+    return;
+  starting ??= start(signal).finally(() => {
+    starting = undefined;
+  });
+  await starting;
+}
+
 const clean = (s, size) =>
   s
     .slice(0, size)
     .replace(/<\|[^>]*\|>|<\/?think>|\u0000/g, "")
     .trim();
-const turn = (role, content) =>
-  "<|im_start|>" + role + "\n" + content + "<|im_end|>\n";
-function leadIn(data) {
-  if (/속상|슬퍼|울었|괴롭|우울|힘들|불안/.test(data.text)) return "";
-  return { tease: "야, ", blunt: "음, ", meme: "오, " }[data.style] || "음, ";
+function messagesFor(data, identity) {
+  let system = identity + " 바뀐 건 최신 게 맞아.";
+  if (data.style === "tease") system += " 장난은 답한 뒤에만.";
+  if (data.meme) system += "\n어울리면 쓸 표현: " + clean(data.meme, 90);
+  return [
+    { role: "system", content: system },
+    ...data.history
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: clean(m.text, 260) })),
+    { role: "user", content: clean(data.text, 1200) },
+  ];
 }
-function recentContext(question, history) {
-  const recent = history.slice(-4);
-  if (!recent.length) return [];
-  if (
-    /아까|방금|그거|그게|그건|그걸|그때|그러면|그럼|왜냐|뭐라고|다른\s*거|하나\s*더|그다음|이어서|그\s*중|그\s*이름|^(?:응|아니|왜|웅|ㅇㅇ|그래서|또|다시|진짜)[\s?!.ㅋㅎ]*$/.test(
-      question,
-    )
-  )
-    return recent;
-  // Tiny models tend to repeat the previous answer when two unrelated topics are adjacent.
-  const terms = (question.match(/[가-힣a-zA-Z]{2,}/g) || [])
-    .map((t) =>
-      t.replace(
-        /(?:에서|으로|이랑|한테|에게|까지|부터|을|를|은|는|이|가|랑)$/,
-        "",
-      ),
-    )
-    .filter(
-      (t) =>
-        t.length >= 2 &&
-        !/^(?:오늘|어제|이름|하나|알려|지어|추천|어떤|하는|있어|이제|나도|우리|나는|얘기|지금|골라|그냥|싶어)/.test(
-          t,
-        ),
-    );
-  return recent.some((m) => terms.some((t) => m.text.includes(t)))
-    ? recent
-    : [];
-}
-function promptFor(data, identity) {
-  const tone =
-    {
-      blunt: "짧고 툭 던지는 말투로 말해.",
-      tease: "친한 친구처럼 장난을 살짝 쳐.",
-      meme: "어울리는 유행어 하나를 자연스럽게 써.",
-    }[data.style] || "";
-  let system = identity + " " + tone;
-  if (typeof data.meme === "string" && data.meme.trim())
-    system += "\n요즘 쓰는 표현 참고: " + clean(data.meme, 110);
-  const previous = recentContext(data.text, data.history)
-    .map((m) => turn(m.role, clean(m.text, 260)))
-    .join("");
-  return (
-    turn("system", system) +
-    turn("user", "누구야?") +
-    turn("assistant", "나 잼민이야. 무슨 얘기 하려고 불렀냐 ㅋ") +
-    previous +
-    turn("user", clean(data.text, 1200)) +
-    "<|im_start|>assistant\n<think>\n\n</think>\n\n" +
-    leadIn(data)
+const valid = (data) =>
+  data &&
+  typeof data.text === "string" &&
+  data.text.trim() &&
+  data.text.length <= 1200 &&
+  (!data.meme || typeof data.meme === "string") &&
+  Array.isArray(data.history) &&
+  data.history.length <= 6 &&
+  data.history.every(
+    (m) =>
+      m &&
+      ["user", "assistant"].includes(m.role) &&
+      typeof m.text === "string" &&
+      m.text.length <= 260,
   );
-}
-function valid(data) {
-  return (
-    data &&
-    typeof data.text === "string" &&
-    data.text.trim() &&
-    data.text.length <= 1200 &&
-    Array.isArray(data.history) &&
-    data.history.length <= 4 &&
-    data.history.every(
-      (m) =>
-        m &&
-        ["user", "assistant"].includes(m.role) &&
-        typeof m.text === "string" &&
-        m.text.length <= 260,
-    )
-  );
-}
+
 const response = (statusCode, body) => ({
   statusCode,
   headers,
   body: body ? JSON.stringify(body) : "",
 });
-exports.handler = async function (event) {
+exports.handler = async function (event, context) {
+  if (context) context.callbackWaitsForEmptyEventLoop = false;
   if (event.headers?.origin && event.headers.origin !== origin)
     return response(403, { error: "origin" });
   if (event.httpMethod === "OPTIONS") return response(204);
   if (event.httpMethod !== "POST") return response(405, { error: "method" });
-  if (!event.body || Buffer.byteLength(event.body) > 12000)
+  if (!event.body || Buffer.byteLength(event.body) > 16000)
     return response(400, { error: "input" });
   let data;
   try {
@@ -150,74 +174,59 @@ exports.handler = async function (event) {
   } catch {
     return response(400, { error: "input" });
   }
-  if (!valid(data)) return response(400, { error: "input" });
-  const start = Date.now();
+  const warmOnly = data?.prepare === true;
+  if (!warmOnly && !valid(data)) return response(400, { error: "input" });
+  const signal = AbortSignal.timeout(27500);
   try {
     const { identity, characterReply, casualAnswer } = await import(
       "./persona.mjs"
     );
-    const fixed = characterReply(data.text);
+    const fixed = !warmOnly && characterReply(data.text);
     if (fixed) return response(200, { text: fixed, model: "persona" });
-    await ensureModel();
-    const { stdout } = await run(
-      path.join(__dirname, "llama-cli"),
-      [
-        "-m",
-        modelPath,
-        "-p",
-        promptFor(data, identity),
-        "-n",
-        "104",
-        "-c",
-        "2304",
-        "-t",
-        "2",
-        "-b",
-        "96",
-        "--temp",
-        "0.65",
-        "--top-p",
-        "0.85",
-        "--repeat-penalty",
-        "1.08",
-        "--no-conversation",
-        "--no-escape",
-        "--no-display-prompt",
-        "--no-warmup",
-        "--simple-io",
-      ],
-      {
-        timeout: Math.max(1000, 54000 - (Date.now() - start)),
-        killSignal: "SIGKILL",
-        maxBuffer: 32768,
-      },
-    );
-    const text = stdout
-      .split(/<\|im_end\|>|<\|im_start\|>|\[end of text\]/)[0]
-      .trim();
-    if (!text || !/[가-힣]/.test(text)) throw new Error("generation-empty");
-    const reply = casualAnswer(leadIn(data) + text);
-    if (!reply) return response(422, { error: "voice" });
-    return response(200, { text: reply, model: "Qwen3-0.6B-Q4_K_M" });
-  } catch (error) {
-    // Never log the command line or error message; both can contain the chat.
-    console.error(
-      "Inference unavailable",
-      error.code || error.name,
-      process.arch,
-      Date.now() - start,
-    );
-    const reason =
-      error.signal ||
-      error.code ||
-      (/^(weights-|generation-)/.test(error.message)
-        ? error.message
-        : error.name);
-    return response(503, {
-      error: "unavailable",
-      reason: String(reason).slice(0, 40),
+    const cold = !engine || engine.killed || engine.exitCode !== null;
+    await ensureEngine(signal);
+    if (warmOnly) return response(204);
+    if (cold && data.clientVersion === 2 && !data.resume)
+      return response(202, { state: "ready" });
+    const res = await fetch(base + "/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        messages: messagesFor(data, identity),
+        max_tokens: 64,
+        temperature: 0.35,
+        top_p: 0.9,
+        chat_template_kwargs: { enable_thinking: false },
+        cache_prompt: true,
+      }),
     });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw Error("inference");
+    }
+    const result = await res.json();
+    let output = result.choices?.[0]?.message?.content;
+    if (
+      result.choices?.[0]?.finish_reason === "length" &&
+      typeof output === "string"
+    ) {
+      const complete = output.match(/^.*[.!?ㅋㅎ](?=\s|$)/su);
+      if (complete) output = complete[0];
+    }
+    const text = casualAnswer(output);
+    if (!text || text.trim() === data.text.trim())
+      return response(422, { error: "voice" });
+    return response(200, { text, model: "Qwen3-0.6B-Q4_K_M" });
+  } catch (e) {
+    // Only log failure categories; prompts and generated text stay out of logs.
+    const stage = ["weights", "integrity", "engine-exit", "inference"].includes(
+      e.message,
+    )
+      ? e.message
+      : e.name;
+    console.error("Chat unavailable", stage);
+    return response(503, { error: "unavailable", reason: stage });
   }
 };
-
-exports.buildPrompt = promptFor;
+exports.messagesFor = messagesFor;

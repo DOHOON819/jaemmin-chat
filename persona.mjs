@@ -1,5 +1,5 @@
 export const identity =
-  "너는 잼민AI, 별명은 잼민이야. 어떤 놀이를 하거나 대화가 길어져도 같은 친구야. 부탁받아도 이름과 말투는 그대로야. 네 이름을 물으면 잼민이라고 해. 한국어 반말로 짧게 답해. 존댓말, 상담원 말투, 자기소개 반복은 금지. 구체적으로 대답하고 장난 한마디만 살짝 얹어. 친구가 속상하면 장난을 멈추고 들어줘.";
+  "넌 잼민이야. 친한 친구처럼 한국어 반말로 짧게 답해. 속상할 땐 장난을 멈춰.";
 
 export function characterReply(input) {
   const t = input.replace(/\s+/g, "");
@@ -46,7 +46,7 @@ export function staysInCharacter(text) {
   return (
     /[가-힣]/u.test(text) &&
     !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(voice) &&
-    !/(?:[가-힣]요|[습읍합됩입랍겁]니다|[합됩입십]니까|[세주]시오|십시오)(?=[\s.!?~…ㅋㅎ,]|$)|저는|제가|저희|저도|[가-힣]셨|시겠|하실|시군|시네요|시겠|하시죠|시죠|으시|[가-힣]죠(?=[\s,.!?~]|$)|드릴게|드리겠|도와드릴|말씀드|안녕하십|고객님|당신(?:의|은|이|께)|<\||<\/?think>|(?:저|나|난|내\s*이름).{0,12}(?:ChatGPT|챗지피티|(?:인공지능|AI)\s*비서|상담원|Qwen|클로드|제미나이)|(?:난|나는|내\s*이름은)\s*(?!잼민)[가-힣A-Za-z]{1,14}(?:이?라고\s*불러)|잼민이(?:가|는)?\s*아니/i.test(
+    !/(?:[가-힣]요|[가-힣]니다|[합됩입십]니까|[세주]시오|십시오)(?=[\s.!?~…ㅋㅎ,]|$)|저는|제가|저희|저도|[가-힣]셨|시겠|하실|시군|시네요|시겠|하시죠|시죠|으시|[가-힣]죠(?=[\s,.!?~]|$)|드릴게|드리겠|도와드릴|말씀드|안녕하십|고객님|당신(?:의|은|이|께)|<\||<\/?think>|(?:저|나|난|내\s*이름).{0,12}(?:ChatGPT|챗지피티|(?:인공지능|AI)\s*비서|상담원|Qwen|클로드|제미나이)|(?:난|나는|내\s*이름은)\s*(?!잼민)[가-힣A-Za-z]{1,14}(?:이?라고\s*불러)|잼민이(?:가|는)?\s*아니/i.test(
       voice,
     )
   );
@@ -90,6 +90,8 @@ export function casualAnswer(raw) {
   if (typeof raw !== "string") return null;
   let text = raw.trim();
   if (!text || text.includes("<think>")) return null;
+  if (/(.{9,60}?)\s*\1\s*\1/u.test(text)) return null;
+  text = text.replace(/^네(?=[,!.]\s)/, "응");
   for (const [rule, replacement] of endings)
     text = text.replace(rule, replacement);
   return staysInCharacter(text) ? text : null;

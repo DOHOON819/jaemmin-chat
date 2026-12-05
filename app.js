@@ -1,3 +1,4 @@
+import { contextFor } from "./context.mjs";
 import { casualAnswer, characterReply } from "./persona.mjs";
 import { baseline, fetchTerms, matchedTerms, mergeTerms } from "./vocab.js";
 import { openRound, acceptMessage, restoreRoom } from "./receipts.js";
@@ -102,28 +103,60 @@ document.addEventListener("visibilitychange", () => {
 let busy = false,
   serving = false,
   receiptTimer;
+const endpoint =
+  "https://jaemmin-chat-dohoon819.netlify.app/.netlify/functions/chat";
+function post(data, signal) {
+  return fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    signal,
+    body: JSON.stringify(data),
+  });
+}
+let preparing,
+  warmAt = 0,
+  typingTimer;
+function prepareWhileTyping() {
+  if (
+    preparing ||
+    Date.now() - warmAt < 180000 ||
+    state.round ||
+    $("message").value.trim().length < 6
+  )
+    return;
+  preparing = post({ prepare: true }, AbortSignal.timeout(20000))
+    .then((r) => {
+      if (r.ok) warmAt = Date.now();
+      return r.body?.cancel();
+    })
+    .catch(() => {})
+    .finally(() => {
+      preparing = undefined;
+    });
+}
 async function generate(input, history, style, plan) {
-  const clue = plan.word || matchedTerms(input, words)[0];
-  const result = await fetch(
-    "https://jaemmin-chat-dohoon819.netlify.app/.netlify/functions/chat",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      signal: AbortSignal.timeout(59000),
-      body: JSON.stringify({
-        text: input,
-        style,
-        meme: clue ? clue.term + " · " + clue.meaning : "",
-        history: history
-          .filter((m) => !m.kind && (m.role === "user" || m.style))
-          .slice(-4)
-          .map((m) => ({ role: m.role, text: m.text.slice(0, 260) })),
-      }),
-    },
-  );
-  if (!result.ok) throw new Error("shared inference");
+  const clue =
+    plan.word ||
+    (style === "meme" &&
+      matchedTerms(input, words).find((w) => input.includes(w.term)));
+  const payload = {
+    text: input,
+    history,
+    style,
+    clientVersion: 2,
+    meme: clue ? clue.term + " · " + clue.meaning : "",
+  };
+  const signal = AbortSignal.timeout(58000);
+  if (preparing) await preparing;
+  let result = await post(payload, signal);
+  if (result.status === 202) {
+    await result.body?.cancel();
+    result = await post({ ...payload, resume: true }, signal);
+  }
+  if (!result.ok || result.status === 202) throw new Error("shared inference");
+  warmAt = Date.now();
   return casualAnswer((await result.json()).text);
 }
 $("open-mode").onclick = () => $("settings").showModal();
@@ -308,7 +341,7 @@ async function send(raw, fromComposer = true) {
         const context = contextOf(input);
         s.round = openRound(
           user,
-          history.slice(-24),
+          history,
           selectStyle(s.policy, context),
           context,
           s,
@@ -342,7 +375,12 @@ async function deliver() {
     let fallback = false;
     if (!identityReply && !plan.precise) {
       try {
-        const generated = await generate(original.text, history, style, plan);
+        const generated = await generate(
+          original.text,
+          contextFor(original.text, history),
+          style,
+          plan,
+        );
         if (generated) answer = generated;
         else fallback = true;
       } catch {
@@ -390,7 +428,11 @@ function autoSize() {
   box.style.height = "auto";
   box.style.height = Math.min(100, box.scrollHeight) + "px";
 }
-$("message").oninput = autoSize;
+$("message").oninput = () => {
+  autoSize();
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(prepareWhileTyping, 450);
+};
 $("composer").onsubmit = (e) => {
   e.preventDefault();
   send($("message").value);

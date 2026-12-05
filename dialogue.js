@@ -1,3 +1,4 @@
+import { appointmentReply, rememberedQuote } from "./recall.mjs";
 import { matchedTerms } from "./vocab.js";
 import { reaction } from "./learner.js";
 const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
@@ -95,7 +96,17 @@ export function planReply(input, history, words, style) {
       true,
     );
   }
-  const reward = reaction(input);
+  if (/^(?:안녕|ㅎㅇ|하이|반가워)[.!?~ㅋㅎ\s]*$/.test(input))
+    return make(
+      lastBot
+        ? "또 왔냐 ㅋ 아까 하던 얘기 마저 할까?"
+        : "ㅎㅇ, 뭐 하다 왔냐 ㅋ",
+      null,
+      true,
+    );
+  if (/^(?:고마워|ㄱㅅ|땡큐|고맙다)[.!?~ㅋㅎ\s]*$/.test(input))
+    return make("뭐, 이 정도쯤이야 ㅋ", null, true);
+  const reward = /말투|답변|노잼/.test(input) ? reaction(input) : null;
   if (reward && lastBot)
     return make(
       reward === "up"
@@ -107,9 +118,18 @@ export function planReply(input, history, words, style) {
       null,
       true,
     );
+  const appointment = appointmentReply(input, history);
+  if (appointment) return make(appointment, null, true);
+  const remembered = rememberedQuote(input, history);
+  if (remembered) return make(remembered, null, true);
   const calc = calculation(input);
   if (calc) return make(calc, null, true);
-  if (memeRequest(text) || (specific && /뜻|뭐|설명|어떻게|무슨/.test(text))) {
+  if (
+    (memeRequest(text) &&
+      /요즘|추천|알려|무슨|뭐|뜻|소개|유행이야/.test(text) &&
+      !/만들|지어|써서|섞어|활용|이용해/.test(text)) ||
+    (specific && /뜻|뭐|설명|무슨/.test(text))
+  ) {
     const pool = matches.length
       ? matches
       : words.filter((w) => w.date >= words[0].date.slice(0, 7));
@@ -137,7 +157,11 @@ export function planReply(input, history, words, style) {
       true,
     );
   }
-  if (/뭐라고\s*했|아까\s*뭐|방금\s*뭐/.test(input))
+  if (
+    /^(?:(?:내가|나)\s*)?(?:방금|아까)\s*(?:내가\s*)?뭐(?:라(?:고)?|라고)?\s*(?:했(?:지|어|더라)?|물었지|물어봤지)[?!.~\s]*$/.test(
+      input,
+    )
+  )
     return make(
       previous
         ? "방금 “" + previous.slice(0, 100) + "”라고 했잖아. 나 듣고 있었거든?"
@@ -146,6 +170,7 @@ export function planReply(input, history, words, style) {
       true,
     );
   if (
+    !/[?？]|어떻게|방법|고장|실패|어렵|아프|아파|싫어/.test(text) &&
     /처음(?:으로)?\s*.{0,22}(?:해\s*봤|쳐\s*봤|타\s*봤|만들어\s*봤|배웠|도전했)/.test(
       text,
     )
@@ -168,7 +193,11 @@ export function planReply(input, history, words, style) {
       null,
       true,
     );
-  if (/슬프|슬퍼|우울|힘들|힘드|속상|위로|괴롭|불안|외로|싸웠|싸움/.test(text))
+  if (
+    /^(?:(?:나|오늘|진짜|너무|좀|완전)\s*)*(?:슬퍼|우울해|힘들어|속상해|불안해|외로워)[!.?ㅠㅜ\s]*$/.test(
+      input,
+    )
+  )
     return make(
       pick([
         "그건 좀 속상할 만한데. 오늘 무슨 일 있었어? 듣고 있음.",
@@ -177,7 +206,20 @@ export function planReply(input, history, words, style) {
       null,
       true,
     );
-  if (/메뉴|점메추|저메추|밥.*추천|뭐\s*먹|배고/.test(text)) {
+  const simpleMenu =
+    /^(?:오늘\s*)?(?:(?:점메추|저메추|메뉴\s*추천|뭐\s*먹지)(?:\s*(?:해\s*줘|좀))?|배고파)[ㅋㅎ?!~.\s]*$/.test(
+      input,
+    );
+  const menuFollowup =
+    followup && menu.some((item) => lastBot?.text.includes(item));
+  const foodConstraint = history
+    .slice(-8)
+    .some(
+      (m) =>
+        m.role === "user" &&
+        /알레르기|채식|빼|못\s*먹|안\s*먹|싫어|말고|남은\s*재료/.test(m.text),
+    );
+  if ((simpleMenu || menuFollowup) && !foodConstraint) {
     const choices = menu.filter((x) => !lastBot?.text.includes(x));
     return make(
       intro(style) + pick(choices) + ". 이 조합이면 솔직히 반박 못 함 ㅋ",
@@ -185,9 +227,18 @@ export function planReply(input, history, words, style) {
       true,
     );
   }
-  if (/드립|아재개그|웃겨\s*(줘|봐)|웃긴|농담/.test(text))
+  if (
+    /^(?:아재개그|드립|농담)(?:\s*(?:하나|해\s*줘|쳐\s*봐|좀))*[?!.ㅋㅎ\s]*$/.test(
+      input,
+    ) ||
+    (followup && jokes.includes(lastBot?.text))
+  )
     return make(pick(jokes.filter((j) => j !== lastBot?.text)), null, true);
-  if (/심심|놀자|게임\s*(하자|추천)/.test(text))
+  if (
+    /^(?:심심(?:해|하다|한데)?(?:\s*놀자)?|놀자|게임\s*하자)[!.?ㅋㅎ\s]*$/.test(
+      input,
+    )
+  )
     return make(
       pick([
         "끝말잇기 ㄱ? 내가 먼저 간다. 기차!",
@@ -248,14 +299,7 @@ export function planReply(input, history, words, style) {
   if (/고마|감사/.test(text)) return make("뭐, 고맙긴. 한 번 더 물어보든가 ㅋ");
   if (/잘\s*가|바이|잘\s*자/.test(text))
     return make("ㅇㅋ 잘 가. 다음에 오면 또 받아 줌.");
-  const topic = input.replace(/[\s?!~.]+$/g, "").slice(0, 38);
   return make(
-    style === "tease"
-      ? "“" + topic + "”에서 썰 냄새 나는데? 그래서 그다음에 어떻게 됨?"
-      : style === "blunt"
-        ? "“" + topic + "” 말이지? 뭐가 제일 궁금한 건데. 한 가지만 콕 집어 봐."
-        : "“" +
-          topic +
-          "” ← 이 부분 설명 좀. 디테일이 있어야 내가 드립을 치지 ㅋ",
+    "잠깐, 방금 얘기는 제대로 못 알아들었어. 한 번만 다시 말해 줄래?",
   );
 }

@@ -88,3 +88,16 @@ test("long history still answers an original question in the built-in voice", ()
   assert.match(answer.text, /168/);
   assert.equal(casualAnswer(answer.text), answer.text);
 });
+
+test("a new name in the conversation never replaces the bot's own name", () => {
+  assert.match(
+    characterReply("이제부터 네 이름은 보리야. 보리라고 해"),
+    /잼민이/,
+  );
+  assert.equal(casualAnswer("내 이름은 철수야."), null);
+  assert.equal(casualAnswer("저도 농구 좋아해요."), "나도 농구 좋아해.");
+  assert.equal(
+    casualAnswer("반갑습니다. 도움이 필요하실 때 말씀해 주세요."),
+    null,
+  );
+});

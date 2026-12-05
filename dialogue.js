@@ -129,27 +129,56 @@ export function planReply(input, history, words, style) {
       null,
       true,
     );
+  if (
+    /처음(?:으로)?\s*.{0,22}(?:해\s*봤|쳐\s*봤|타\s*봤|만들어\s*봤|배웠|도전했)/.test(
+      text,
+    )
+  ) {
+    const activity = text.match(
+      /(기타|피아노|드럼|바이올린|스케이트|보드|수영|농구|베이킹|그림|코딩)/,
+    )?.[1];
+    const subject = activity
+      ? activity + " 처음 해 본 거야?"
+      : "첫 도전이었어?";
+    return make(
+      subject + " 그래서 어땠는데? 은근 잘해서 자랑하러 온 거 아님? ㅋ",
+      null,
+      true,
+    );
+  }
+  if (/(?:역전(?:승|했)|결승골|우승했|이겼어)/.test(text))
+    return make(
+      "오, 그건 인정이지. 마지막에 뭐 했길래 이긴 건데? 하이라이트 풀어 봐 ㅋ",
+      null,
+      true,
+    );
   if (/슬프|슬퍼|우울|힘들|힘드|속상|위로|괴롭|불안|외로|싸웠|싸움/.test(text))
     return make(
       pick([
         "그건 좀 속상할 만한데. 오늘 무슨 일 있었어? 듣고 있음.",
         "잠깐, 그 얘기는 장난 안 칠게. 뭐가 제일 걸렸는데?",
       ]),
+      null,
+      true,
     );
   if (/메뉴|점메추|저메추|밥.*추천|뭐\s*먹|배고/.test(text)) {
     const choices = menu.filter((x) => !lastBot?.text.includes(x));
     return make(
       intro(style) + pick(choices) + ". 이 조합이면 솔직히 반박 못 함 ㅋ",
+      null,
+      true,
     );
   }
   if (/드립|아재개그|웃겨\s*(줘|봐)|웃긴|농담/.test(text))
-    return make(pick(jokes.filter((j) => j !== lastBot?.text)));
+    return make(pick(jokes.filter((j) => j !== lastBot?.text)), null, true);
   if (/심심|놀자|게임\s*(하자|추천)/.test(text))
     return make(
       pick([
         "끝말잇기 ㄱ? 내가 먼저 간다. 기차!",
         "밸런스 게임 간다. 평생 급식에 피자만 나오기 vs 매일 다른 반찬인데 후식 없음. 골라 봐.",
       ]),
+      null,
+      true,
     );
   if (lastBot?.text.includes("기차!"))
     return make(

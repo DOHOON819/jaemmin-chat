@@ -101,3 +101,23 @@ test("a new name in the conversation never replaces the bot's own name", () => {
     null,
   );
 });
+
+test("a new topic omits stale model guesses while a follow-up keeps the conversation", () => {
+  const history = [
+    { role: "user", text: "비 오는 날 씨앗 심어도 돼?" },
+    { role: "assistant", text: "흙에 물이 얼마나 고였는데?" },
+  ];
+  const prompt = (text) =>
+    buildPrompt({ text, history, style: "tease" }, identity);
+  assert.ok(!prompt("동아리 이름 지어 줘").includes("흙에 물이"));
+  assert.ok(prompt("그럼 다음 주에 심을까?").includes("흙에 물이"));
+  assert.ok(prompt("씨앗은 햇볕에 놔도 돼?").includes("흙에 물이"));
+  assert.equal(casualAnswer("너 아직 잘 모르시군."), null);
+  const answer = planReply(
+    "딸기 우유랑 초코 우유 중에 하나만 골라 봐",
+    [],
+    baseline,
+    "tease",
+  );
+  assert.match(answer.text, /^(딸기 우유|초코 우유)!/);
+});

@@ -64,6 +64,34 @@ function leadIn(data) {
   if (/속상|슬퍼|울었|괴롭|우울|힘들|불안/.test(data.text)) return "";
   return { tease: "야, ", blunt: "음, ", meme: "오, " }[data.style] || "음, ";
 }
+function recentContext(question, history) {
+  const recent = history.slice(-4);
+  if (!recent.length) return [];
+  if (
+    /아까|방금|그거|그게|그건|그걸|그때|그러면|그럼|왜냐|뭐라고|다른\s*거|하나\s*더|그다음|이어서|그\s*중|그\s*이름|^(?:응|아니|왜|웅|ㅇㅇ|그래서|또|다시|진짜)[\s?!.ㅋㅎ]*$/.test(
+      question,
+    )
+  )
+    return recent;
+  // Tiny models tend to repeat the previous answer when two unrelated topics are adjacent.
+  const terms = (question.match(/[가-힣a-zA-Z]{2,}/g) || [])
+    .map((t) =>
+      t.replace(
+        /(?:에서|으로|이랑|한테|에게|까지|부터|을|를|은|는|이|가|랑)$/,
+        "",
+      ),
+    )
+    .filter(
+      (t) =>
+        t.length >= 2 &&
+        !/^(?:오늘|어제|이름|하나|알려|지어|추천|어떤|하는|있어|이제|나도|우리|나는|얘기|지금|골라|그냥|싶어)/.test(
+          t,
+        ),
+    );
+  return recent.some((m) => terms.some((t) => m.text.includes(t)))
+    ? recent
+    : [];
+}
 function promptFor(data, identity) {
   const tone =
     {
@@ -74,8 +102,7 @@ function promptFor(data, identity) {
   let system = identity + " " + tone;
   if (typeof data.meme === "string" && data.meme.trim())
     system += "\n요즘 쓰는 표현 참고: " + clean(data.meme, 110);
-  const previous = data.history
-    .slice(-4)
+  const previous = recentContext(data.text, data.history)
     .map((m) => turn(m.role, clean(m.text, 260)))
     .join("");
   return (

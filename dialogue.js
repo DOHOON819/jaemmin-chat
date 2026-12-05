@@ -79,6 +79,22 @@ export function planReply(input, history, words, style) {
     word,
     precise,
   });
+  // Keep both real choices when a friend explicitly asks us to pick just one.
+  const choice = input
+    .trim()
+    .match(
+      /^([^,.!?]{1,28}?)(?:이랑|랑|하고|\s+아니면\s+|\s+vs\.?\s+)\s*([^,.!?]{1,28}?)\s*중(?:에|에서)?[^.!?]{0,28}(?:골라|고를래|픽해|뭐가\s*(?:나아|좋아))/i,
+    );
+  if (choice) {
+    const options = choice
+      .slice(1)
+      .map((s) => s.replace(/^(?:그럼|야,?|오늘은|솔직히)\s+/, "").trim());
+    return make(
+      pick(options) + "! 하나만 고르라며. 나 이미 마음 정함 ㅋ",
+      null,
+      true,
+    );
+  }
   const reward = reaction(input);
   if (reward && lastBot)
     return make(

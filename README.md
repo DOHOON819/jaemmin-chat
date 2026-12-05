@@ -22,3 +22,10 @@ GitHub Pages에서 바로 입장하는 한국어 채팅방. 방문자는 로그�
 - [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/b6500) · MIT
 - [고구마팜 월간 밈 모음](https://gogumafarm.kr/?p=57875)
 - [Galmuri 글꼴](https://github.com/quiple/galmuri) · SIL OFL, [Bootstrap Icons](https://icons.getbootstrap.com/) · MIT
+
+## 개발과 배포
+
+- 정적 화면은 main 브랜치의 루트를 GitHub Pages로 배포해. 로컬 미리 보기는 `python -m http.server 8000`, 회귀 테스트는 `node --test`로 실행해. 공개 추론 서버는 운영 Pages 출처의 브라우저 요청을 허용해.
+- 서버 함수는 `server/chat.cjs`, 말투 설정과 검사는 `persona.mjs`에 있어. 최근 대화 네 메시지만 추론에 보내고, 정체성 지침은 매 요청 첫머리에 새로 넣어. 모델이 존댓말을 내면 반말로 바꾸거나 원래 질문에 맞는 내장 답변을 골라.
+- 서버를 재배포할 때는 Linux x86-64용 정적 llama.cpp 실행 파일을 사용해. Alpine 3.22에서 `server/build-runtime.sh /tmp/llama-cli`로 빌드한 다음 `python server/package-function.py /tmp/llama-cli /tmp/chat.zip`으로 Netlify용 함수를 묶어. 함수 이름은 `chat`이야. 모델은 서버가 처음 요청을 받을 때 Release에서 가져오고 실행 환경이 유지되는 동안 재사용해.
+- 운영자가 재배포할 때는 빈 정적 디렉터리와 chat.zip만 든 함수 디렉터리를 준비해서 해당 Netlify 프로젝트에 `netlify deploy --prod --no-build --dir <정적-디렉터리> --functions <함수-디렉터리>`를 실행해.

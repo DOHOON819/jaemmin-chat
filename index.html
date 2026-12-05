@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#e9f0ef" />
+    <meta
+      name="description"
+      content="깐족거리는 AI 친구 잼민이랑 요즘 밈으로 한 판 수다."
+    />
+    <title>잼민AI · 채팅</title>
+    <link rel="icon" href="./assets/avatar.png" />
+    <link rel="stylesheet" href="./assets/icons.css" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#message">메시지 입력으로 이동</a>
+    <div class="workspace">
+      <header class="masthead">
+        <a class="brand" href="./"
+          ><span class="brand-mark" aria-hidden="true">ㅋ</span>잼민<span
+            >AI</span
+          ></a
+        >
+        <a
+          class="source"
+          href="https://github.com/DOHOON819/jaemmin-chat"
+          target="_blank"
+          rel="noopener"
+          ><i class="icon i-github"></i> GitHub
+          <i class="icon i-arrow-up-right"></i
+        ></a>
+      </header>
+      <div class="messenger">
+        <aside class="inbox" aria-label="채팅 목록">
+          <div class="list-head">
+            <h2>채팅</h2>
+            <button
+              class="icon-button"
+              data-new
+              aria-label="새 대화 시작"
+              title="새 대화"
+            >
+              <i class="icon i-pencil-square"></i>
+            </button>
+          </div>
+          <a class="room-item" href="#message" aria-current="page">
+            <img class="thumb" src="./assets/avatar.png" alt="" />
+            <div>
+              <div class="contact-line">
+                <strong>잼민이</strong><time id="preview-time"></time>
+              </div>
+              <p id="preview"></p>
+            </div>
+          </a>
+          <div class="side-foot">
+            <span class="status-dot"></span> 내 채팅방
+            <i class="icon i-chat-left-dots"></i>
+          </div>
+        </aside>
+        <main class="room" aria-label="잼민이 대화방">
+          <header class="room-head">
+            <img class="thumb" src="./assets/avatar.png" alt="" />
+            <div>
+              <h1>잼민이</h1>
+              <span class="profile-status"
+                ><i class="status-dot"></i> AI 친구</span
+              >
+            </div>
+            <button
+              class="icon-button more"
+              id="open-mode"
+              aria-label="채팅방 정보"
+              title="채팅방 정보"
+            >
+              <i class="icon i-three-dots"></i>
+            </button>
+          </header>
+          <div
+            class="conversation"
+            id="log"
+            role="log"
+            aria-label="대화 내용"
+            aria-live="polite"
+            aria-relevant="additions"
+          ></div>
+          <div class="controls">
+            <div id="starter" class="suggestions" aria-label="추천 대화">
+              <button data-prompt="요즘 무슨 밈이 유행이야?">
+                <i class="icon i-stars"></i> 요즘 밈 뭐임?
+              </button>
+              <button data-prompt="심심한데 놀자">
+                <i class="icon i-controller"></i> 심심한데 놀자
+              </button>
+              <button data-prompt="오늘 점메추 해줘">
+                <i class="icon i-lightning-charge"></i> 오늘 점메추
+              </button>
+            </div>
+            <div id="wait-note" hidden>
+              <span id="wait-count" role="status"></span>
+            </div>
+            <form id="composer">
+              <label class="sr-only" for="message">잼민이에게 메시지</label>
+              <textarea
+                id="message"
+                rows="1"
+                maxlength="1200"
+                placeholder="잼민이한테 한마디…"
+              ></textarea>
+              <button
+                type="submit"
+                id="send"
+                aria-label="메시지 보내기"
+                title="보내기"
+              >
+                <i class="icon i-arrow-up"></i>
+              </button>
+            </form>
+            <div class="compose-note">
+              <span>AI가 답장해</span><span><kbd>Enter</kbd> 전송</span>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+    <template id="profile-intro">
+      <div class="intro">
+        <div class="sticker">
+          <span aria-hidden="true" class="laugh">ㅋㅋ</span
+          ><img src="./assets/jaemini.png" alt="" /><span
+            aria-hidden="true"
+            class="spark"
+            >✦</span
+          >
+        </div>
+        <h2>잼민이</h2>
+        <p>말 걸어 봐. 특별히 받아 줌 ㅋ</p>
+      </div>
+    </template>
+    <dialog id="settings" aria-labelledby="info-title">
+      <div class="dialog-head">
+        <h2 id="info-title">채팅방 정보</h2>
+        <button class="icon-button" data-close="settings" aria-label="닫기">
+          ×
+        </button>
+      </div>
+      <p>
+        일반 대화는 최근 대화 일부를 잼민AI 서버로 보내 답을 만들어. 채팅 기록은
+        이 브라우저에 저장돼.
+      </p>
+      <p>
+        가끔 톡을 씹어도 “내 톡 좀 읽어” 하고 한두 번 불러 봐. 아까 하던
+        얘기부터 이어 갈게 ㅋ
+      </p>
+      <button class="action" data-new>새 대화 시작</button>
+    </dialog>
+    <dialog id="reset" aria-labelledby="reset-title">
+      <div class="dialog-head">
+        <h2 id="reset-title">새 대화 시작할까?</h2>
+        <button class="icon-button" data-close="reset" aria-label="닫기">
+          ×
+        </button>
+      </div>
+      <p>이 브라우저의 현재 대화 기록이 지워져.</p>
+      <div class="dialog-actions">
+        <button data-close="reset">취소</button
+        ><button class="action" id="confirm-new">새 대화 시작</button>
+      </div>
+    </dialog>
+    <div class="sr-only" id="announce" role="status"></div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

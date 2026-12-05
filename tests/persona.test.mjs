@@ -121,3 +121,7 @@ test("a new topic omits stale model guesses while a follow-up keeps the conversa
   );
   assert.match(answer.text, /^(딸기 우유|초코 우유)!/);
 });
+
+test("name questions work without a question mark", () => {
+  assert.equal(characterReply("네 이름이 뭐야"), characterReply("네 이름이 뭐야?"));
+});
